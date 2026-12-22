@@ -1,0 +1,35 @@
+package com.snapmind.app.di
+
+import android.content.Context
+import androidx.room.Room
+import androidx.work.WorkManager
+import com.snapmind.app.data.local.ScreenshotDao
+import com.snapmind.app.data.local.SnapMindDatabase
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): SnapMindDatabase =
+        Room.databaseBuilder(
+            context,
+            SnapMindDatabase::class.java,
+            "snapmind.db"
+        ).build()
+
+    @Provides
+    fun provideScreenshotDao(db: SnapMindDatabase): ScreenshotDao = db.screenshotDao()
+
+    @Provides
+    @Singleton
+    fun provideWorkManager(@ApplicationContext context: Context): WorkManager =
+        WorkManager.getInstance(context)
+}

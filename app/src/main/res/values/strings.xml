@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">SnapMind</string>
+    <string name="tile_label">SnapMind Shot</string>
+    <string name="accessibility_service_label">SnapMind Screenshot Trigger</string>
+    <string name="accessibility_service_description">Allows SnapMind to capture your screen instantly on Android 11+ without root and launch the Crop &amp; Doodle editor.</string>
+</resources>
