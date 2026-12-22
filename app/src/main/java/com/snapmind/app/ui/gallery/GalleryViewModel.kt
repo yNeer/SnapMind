@@ -3,6 +3,7 @@ package com.snapmind.app.ui.gallery
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.snapmind.app.data.local.ScreenshotEntity
+import com.snapmind.app.data.local.StorageFolderPreferences
 import com.snapmind.app.data.repository.ScreenshotRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,8 +30,6 @@ data class GalleryUiState(
     val selectedCategory: CategoryChip = CategoryChip.ALL,
     val screenshots: List<ScreenshotEntity> = emptyList()
 )
-
-import com.snapmind.app.data.local.StorageFolderPreferences
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
