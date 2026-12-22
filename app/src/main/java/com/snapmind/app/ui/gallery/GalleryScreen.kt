@@ -27,10 +27,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
@@ -38,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -124,6 +127,15 @@ fun GalleryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        IconButton(onClick = { viewModel.scanSelectedFolders() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Folders")
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
                         color = if (bubbleActive) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant
                     ) {
@@ -188,6 +200,35 @@ fun GalleryScreen(
                         onClick = { viewModel.onCategorySelect(chip) },
                         label = { Text(chip.label) }
                     )
+                }
+            }
+
+            // Auto-hiding Loading Bar while reading folder images & creating index
+            AnimatedVisibility(visible = state.scanProgress.isScanning) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    val progress = state.scanProgress
+                    Text(
+                        text = if (progress.total > 0) {
+                            "Reading folder images… ${progress.processed} / ${progress.total}"
+                        } else {
+                            "Scanning selected folders…"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (progress.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { (progress.processed.toFloat() / progress.total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
 

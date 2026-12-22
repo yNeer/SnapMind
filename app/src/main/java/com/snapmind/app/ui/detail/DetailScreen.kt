@@ -7,7 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -44,17 +49,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.snapmind.app.ui.editor.EditorActivity
 import com.snapmind.app.ui.gallery.GalleryViewModel
 import java.text.DateFormat
 import java.util.Date
@@ -69,6 +81,10 @@ fun DetailScreen(
     val shot by viewModel.observeDetail(screenshotId).collectAsState(initial = null)
     val context = LocalContext.current
     var showEditDialog by remember { mutableStateOf(false) }
+
+    // Pinch-to-zoom & pan state
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
 
     Scaffold(
         modifier = Modifier
@@ -96,9 +112,18 @@ fun DetailScreen(
                     IconButton(onClick = { viewModel.regenerateAi(item.id) }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Regenerate AI")
                     }
+                    // Crop & Doodle Editor button
+                    IconButton(onClick = {
+                        val editIntent = Intent(context, EditorActivity::class.java).apply {
+                            putExtra(EditorActivity.EXTRA_IMAGE_URI, item.imageUri)
+                        }
+                        context.startActivity(editIntent)
+                    }) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Crop & Doodle")
+                    }
                     IconButton(onClick = {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/png"
+                            type = "image/*"
                             putExtra(Intent.EXTRA_STREAM, Uri.parse(item.imageUri))
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
@@ -115,15 +140,64 @@ fun DetailScreen(
                 }
             }
 
-            AsyncImage(
-                model = item.imageUri,
-                contentDescription = item.aiTitle,
-                contentScale = ContentScale.Fit,
+            // Zoomable Screenshot Viewer (Pinch-to-zoom + Double-tap)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(340.dp)
+                    .height(360.dp)
                     .clip(RoundedCornerShape(24.dp))
-            )
+                    .background(Color.Black)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (zoomScale > 1.2f) {
+                                    zoomScale = 1f
+                                    panOffset = Offset.Zero
+                                } else {
+                                    zoomScale = 2.5f
+                                }
+                            }
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newZoom = (zoomScale * zoom).coerceIn(1f, 5f)
+                            zoomScale = newZoom
+                            panOffset = if (newZoom > 1f) panOffset + pan else Offset.Zero
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = item.imageUri,
+                    contentDescription = item.aiTitle,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = zoomScale
+                            scaleY = zoomScale
+                            translationX = panOffset.x
+                            translationY = panOffset.y
+                        }
+                )
+                if (zoomScale > 1.05f) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "${String.format("%.1f", zoomScale)}x",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -132,8 +206,12 @@ fun DetailScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
+            val metaLine = buildString {
+                if (item.sourceApp.isNotBlank()) append("${item.sourceApp} · ")
+                append(DateFormat.getDateTimeInstance().format(Date(item.capturedAtMillis)))
+            }
             Text(
-                text = DateFormat.getDateTimeInstance().format(Date(item.capturedAtMillis)),
+                text = metaLine,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -186,7 +264,7 @@ fun DetailScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Copyable OCR Text
+            // Selectable & Copyable OCR Text (Hindi + English)
             if (item.ocrText.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -200,7 +278,7 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Extracted OCR Text", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Extracted Text (Long-press to select)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             TextButton(
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -208,11 +286,13 @@ fun DetailScreen(
                                     Toast.makeText(context, "OCR text copied", Toast.LENGTH_SHORT).show()
                                 }
                             ) {
-                                Text("Copy")
+                                Text("Copy All")
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(item.ocrText, style = MaterialTheme.typography.bodySmall)
+                        SelectionContainer {
+                            Text(item.ocrText, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

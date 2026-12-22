@@ -25,10 +25,17 @@ enum class CategoryChip(val label: String, val tagQuery: String?) {
     CODE("Code", "code")
 }
 
+data class ScanProgress(
+    val isScanning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0
+)
+
 data class GalleryUiState(
     val query: String = "",
     val selectedCategory: CategoryChip = CategoryChip.ALL,
-    val screenshots: List<ScreenshotEntity> = emptyList()
+    val screenshots: List<ScreenshotEntity> = emptyList(),
+    val scanProgress: ScanProgress = ScanProgress()
 )
 
 @HiltViewModel
@@ -39,6 +46,7 @@ class GalleryViewModel @Inject constructor(
 
     private val queryFlow = MutableStateFlow("")
     private val categoryFlow = MutableStateFlow(CategoryChip.ALL)
+    private val scanProgressFlow = MutableStateFlow(ScanProgress())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val resultsFlow = combine(queryFlow, categoryFlow) { q, cat -> q to cat }
@@ -53,12 +61,14 @@ class GalleryViewModel @Inject constructor(
     val uiState: StateFlow<GalleryUiState> = combine(
         queryFlow,
         categoryFlow,
-        resultsFlow
-    ) { q, cat, list ->
+        resultsFlow,
+        scanProgressFlow
+    ) { q, cat, list, scan ->
         GalleryUiState(
             query = q,
             selectedCategory = cat,
-            screenshots = list
+            screenshots = list,
+            scanProgress = scan
         )
     }.stateIn(
         scope = viewModelScope,
@@ -69,8 +79,21 @@ class GalleryViewModel @Inject constructor(
     fun observeDetail(id: Long) = repository.observeById(id)
 
     fun scanSelectedFolders() {
+        if (scanProgressFlow.value.isScanning) return
         viewModelScope.launch {
-            repository.scanConfiguredFolders()
+            scanProgressFlow.value = ScanProgress(isScanning = true, processed = 0, total = 0)
+            try {
+                repository.scanConfiguredFolders { processed, total ->
+                    scanProgressFlow.value = ScanProgress(
+                        isScanning = true,
+                        processed = processed,
+                        total = total
+                    )
+                }
+            } finally {
+                // Automatically hide loading bar when reading completes
+                scanProgressFlow.value = ScanProgress(isScanning = false, processed = 0, total = 0)
+            }
         }
     }
 

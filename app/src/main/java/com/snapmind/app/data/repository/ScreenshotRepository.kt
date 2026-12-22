@@ -40,7 +40,9 @@ class ScreenshotRepository @Inject constructor(
 
     fun observeById(id: Long): Flow<ScreenshotEntity?> = dao.observeById(id)
 
-    suspend fun scanConfiguredFolders(): Int = withContext(Dispatchers.IO) {
+    suspend fun scanConfiguredFolders(
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Int = withContext(Dispatchers.IO) {
         val selectedPaths = folderPrefs.getSelectedFolderPaths()
         if (selectedPaths.isEmpty()) return@withContext 0
 
@@ -82,7 +84,13 @@ class ScreenshotRepository @Inject constructor(
                     else MediaStore.Images.Media.DATA
                 )
 
-                while (cursor.moveToNext() && added < 80) {
+                val total = cursor.count.coerceAtLeast(1)
+                var processed = 0
+
+                while (cursor.moveToNext()) {
+                    processed++
+                    onProgress(processed, total)
+
                     val rawPath = cursor.getString(pathCol) ?: continue
                     val matchesFolder = selectedPaths.any { folder ->
                         rawPath.contains(folder, ignoreCase = true)

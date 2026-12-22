@@ -3,6 +3,7 @@ package com.snapmind.app.ui.editor
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -28,7 +29,17 @@ class EditorActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val tempPath = intent.getStringExtra(EXTRA_TEMP_IMAGE_PATH)
-        val bitmap = tempPath?.let { BitmapFactory.decodeFile(it) }
+        val imageUriStr = intent.getStringExtra(EXTRA_IMAGE_URI)
+        val bitmap = when {
+            tempPath != null -> BitmapFactory.decodeFile(tempPath)
+            imageUriStr != null -> runCatching {
+                contentResolver.openInputStream(Uri.parse(imageUriStr))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            }.getOrNull()
+            else -> null
+        }
+
         if (bitmap == null) {
             finish()
             return
@@ -40,8 +51,8 @@ class EditorActivity : ComponentActivity() {
                 onSaveAndIndex = { finalBitmap ->
                     lifecycleScope.launch {
                         repository.saveAndEnqueueAnalysis(finalBitmap)
-                        tempPath.let { File(it).delete() }
-                        Toast.makeText(this@EditorActivity, "Saved & indexing offline...", Toast.LENGTH_SHORT).show()
+                        tempPath?.let { File(it).delete() }
+                        Toast.makeText(this@EditorActivity, "Saved WebP & indexing offline...", Toast.LENGTH_SHORT).show()
                         finish()
                     }
                 },
@@ -57,7 +68,7 @@ class EditorActivity : ComponentActivity() {
                     startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
                 },
                 onDiscard = {
-                    tempPath.let { File(it).delete() }
+                    tempPath?.let { File(it).delete() }
                     finish()
                 }
             )
@@ -66,5 +77,6 @@ class EditorActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_TEMP_IMAGE_PATH = "extra_temp_image_path"
+        const val EXTRA_IMAGE_URI = "extra_image_uri"
     }
 }

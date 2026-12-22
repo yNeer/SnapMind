@@ -81,6 +81,7 @@ class AiAnalyzer @Inject constructor(
         displayName: String = ""
     ): OfflineAiMetadata = withContext(Dispatchers.Default) {
         val detectedApp = detectSourceApp(displayName, ocrText)
+        val personCount = countPeopleInBitmap(bitmap)
 
         if (ensureMirageLoaded()) {
             val scaled = scaleBitmap(bitmap, 512)
@@ -89,9 +90,23 @@ class AiAnalyzer @Inject constructor(
             val rawJson = MirageNativeBridge.nativeDescribeRgb(
                 mirageHandle, rgb, scaled.width, scaled.height, options
             )
-            parseMirageOutput(rawJson, ocrText, detectedApp)?.let { return@withContext it }
+            parseMirageOutput(rawJson, ocrText, detectedApp, personCount)?.let { return@withContext it }
         }
-        classifyLocallyFromPixelsAndOcr(bitmap, ocrText, detectedApp)
+        classifyLocallyFromPixelsAndOcr(bitmap, ocrText, detectedApp, personCount)
+    }
+
+    private fun countPeopleInBitmap(bitmap: Bitmap): Int {
+        return runCatching {
+            val scaled = scaleBitmap(bitmap, 480)
+            val evenW = (scaled.width and 1.inv()).coerceAtLeast(2)
+            val evenH = (scaled.height and 1.inv()).coerceAtLeast(2)
+            val rgb565 = Bitmap.createScaledBitmap(scaled, evenW, evenH, true)
+                .copy(Bitmap.Config.RGB_565, false)
+            val faces = arrayOfNulls<android.media.FaceDetector.Face>(5)
+            val count = android.media.FaceDetector(evenW, evenH, 5).findFaces(rgb565, faces)
+            rgb565.recycle()
+            count
+        }.getOrDefault(0)
     }
 
     fun detectSourceApp(displayName: String, ocrText: String): String {
@@ -125,7 +140,8 @@ class AiAnalyzer @Inject constructor(
     private fun parseMirageOutput(
         rawJson: String,
         ocrText: String,
-        detectedApp: String
+        detectedApp: String,
+        personCount: Int
     ): OfflineAiMetadata? {
         return runCatching {
             val root = JSONObject(rawJson)
@@ -142,11 +158,12 @@ class AiAnalyzer @Inject constructor(
             val inferred = classifyLocallyFromPixelsAndOcr(
                 null,
                 "$desc $ocrText ${detectedLabels.joinToString(" ")}",
-                detectedApp
+                detectedApp,
+                personCount
             )
             OfflineAiMetadata(
                 title = inferred.title,
-                description = desc,
+                description = if (personCount > 0) "$desc (Detected $personCount person)" else desc,
                 tags = (inferred.tags + detectedLabels).distinct().take(8),
                 sourceApp = detectedApp
             )
@@ -156,57 +173,62 @@ class AiAnalyzer @Inject constructor(
     private fun classifyLocallyFromPixelsAndOcr(
         bitmap: Bitmap?,
         ocrText: String,
-        detectedApp: String
+        detectedApp: String,
+        personCount: Int = 0
     ): OfflineAiMetadata {
         val lower = ocrText.lowercase()
         val isDark = bitmap?.let { estimateDarkMode(it) } ?: false
         val themeDesc = if (isDark) "dark-mode" else "light-mode"
         val appTag = detectedApp.lowercase().replace(" ", "").takeIf { it.isNotBlank() }
+        val personTags = if (personCount > 0) listOf("person", "people") else emptyList()
+        val personSuffix = if (personCount > 0) " · $personCount person(s) detected" else ""
 
         return when {
             listOf("upi", "paid", "₹", "$", "invoice", "receipt", "order #", "total", "भुगतान", "रुपये").any { it in lower } -> {
                 OfflineAiMetadata(
                     title = if (detectedApp.isNotBlank()) "$detectedApp Receipt" else "Payment Receipt & Summary",
-                    description = "A $themeDesc payment or order receipt showing transaction totals and merchant details.",
-                    tags = listOfNotNull("receipts", "payment", "finance", "invoice", appTag, "offline").distinct(),
+                    description = "A $themeDesc payment or order receipt showing transaction totals and merchant details.$personSuffix",
+                    tags = (listOfNotNull("receipts", "payment", "finance", "invoice", appTag, "offline") + personTags).distinct(),
                     sourceApp = detectedApp
                 )
             }
             listOf("fun ", "class ", "import ", "val ", "const ", "error:", "exception", "git ").any { it in lower } -> {
                 OfflineAiMetadata(
                     title = "Code & Terminal Snippet",
-                    description = "A $themeDesc developer screen containing source code, syntax blocks, or build output.",
-                    tags = listOfNotNull("code", "developer", "terminal", "snippet", appTag, "offline").distinct(),
+                    description = "A $themeDesc developer screen containing source code, syntax blocks, or build output.$personSuffix",
+                    tags = (listOfNotNull("code", "developer", "terminal", "snippet", appTag, "offline") + personTags).distinct(),
                     sourceApp = detectedApp
                 )
             }
             listOf("typing", "online", "reply", "delivered", "last seen", "message", "संदेश").any { it in lower } -> {
                 OfflineAiMetadata(
                     title = if (detectedApp.isNotBlank()) "$detectedApp Chat" else "Chat Conversation Thread",
-                    description = "A $themeDesc messaging screen with conversation bubbles and timestamps.",
-                    tags = listOfNotNull("chats", "messages", "conversation", appTag, "offline").distinct(),
+                    description = "A $themeDesc messaging screen with conversation bubbles and timestamps.$personSuffix",
+                    tags = (listOfNotNull("chats", "messages", "conversation", appTag, "offline") + personTags).distinct(),
                     sourceApp = detectedApp
                 )
             }
             listOf("like", "repost", "followers", "subscribe", "comment", "@").any { it in lower } -> {
                 OfflineAiMetadata(
                     title = if (detectedApp.isNotBlank()) "$detectedApp Post" else "Social Media Post",
-                    description = "A $themeDesc social feed capture featuring a post, profile handle, and engagement counters.",
-                    tags = listOfNotNull("social", "feed", "post", appTag, "offline").distinct(),
+                    description = "A $themeDesc social feed capture featuring a post, profile handle, and engagement counters.$personSuffix",
+                    tags = (listOfNotNull("social", "feed", "post", appTag, "offline") + personTags).distinct(),
                     sourceApp = detectedApp
                 )
             }
             else -> {
                 val firstLine = ocrText.lines().firstOrNull { it.isNotBlank() }?.take(36)
-                    ?: if (detectedApp.isNotBlank()) "$detectedApp Screenshot" else "Visual Screen Capture"
+                    ?: if (personCount > 0) "Person / Portrait Capture"
+                    else if (detectedApp.isNotBlank()) "$detectedApp Screenshot"
+                    else "Visual Screen Capture"
                 OfflineAiMetadata(
                     title = firstLine,
                     description = if (ocrText.isBlank()) {
-                        "A $themeDesc visual screenshot indexed locally on-device."
+                        "A $themeDesc visual screenshot indexed locally on-device.$personSuffix"
                     } else {
-                        "A $themeDesc screen capture containing: ${ocrText.take(160)}"
+                        "A $themeDesc screen capture containing: ${ocrText.take(160)}$personSuffix"
                     },
-                    tags = listOfNotNull("notes", "screenshot", "ocr", appTag, "offline").distinct(),
+                    tags = (listOfNotNull("notes", "screenshot", "ocr", appTag, "offline") + personTags).distinct(),
                     sourceApp = detectedApp
                 )
             }
