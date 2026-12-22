@@ -28,12 +28,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -87,7 +87,7 @@ fun GalleryScreen(
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Icon(Icons.Rounded.CameraAlt, contentDescription = "Capture Screenshot")
+                Icon(Icons.Rounded.Add, contentDescription = "Capture Screenshot")
             }
         }
     ) { innerPadding ->
@@ -140,7 +140,7 @@ fun GalleryScreen(
                             }
                             bubbleActive = !bubbleActive
                         }) {
-                            Icon(Icons.Rounded.Layers, contentDescription = "Toggle Floating Bubble")
+                            Icon(Icons.Rounded.Menu, contentDescription = "Toggle Floating Bubble")
                         }
                     }
 
@@ -202,7 +202,7 @@ fun GalleryScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.Star,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(44.dp)

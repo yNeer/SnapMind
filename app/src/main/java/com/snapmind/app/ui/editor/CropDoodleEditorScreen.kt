@@ -29,16 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.CropSquare
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -158,7 +152,7 @@ fun CropDoodleEditorScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onDiscard) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Discard", tint = Color(0xFFFF453A))
+                Icon(Icons.Rounded.Delete, contentDescription = "Discard", tint = Color(0xFFFF453A))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -171,7 +165,7 @@ fun CropDoodleEditorScreen(
                     enabled = strokes.isNotEmpty()
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.Undo,
+                        Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Undo",
                         tint = if (strokes.isNotEmpty()) Color.White else Color.Gray
                     )
@@ -185,7 +179,7 @@ fun CropDoodleEditorScreen(
                     enabled = redoStack.isNotEmpty()
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.Redo,
+                        Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = "Redo",
                         tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray
                     )
@@ -451,23 +445,27 @@ fun CropDoodleEditorScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         val tools = listOf(
-                            DoodleTool.PEN to Icons.Rounded.Edit,
-                            DoodleTool.HIGHLIGHTER to Icons.Rounded.Brush,
-                            DoodleTool.ARROW to Icons.AutoMirrored.Rounded.ArrowForward,
-                            DoodleTool.RECTANGLE to Icons.Rounded.CropSquare,
-                            DoodleTool.ERASER to Icons.Rounded.AutoFixHigh
+                            DoodleTool.PEN to "Pen",
+                            DoodleTool.HIGHLIGHTER to "Glow",
+                            DoodleTool.ARROW to "Arrow",
+                            DoodleTool.RECTANGLE to "Box",
+                            DoodleTool.ERASER to "Erase"
                         )
-                        tools.forEach { (itemTool, icon) ->
+                        tools.forEach { (itemTool, label) ->
                             val selected = tool == itemTool
-                            Box(
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) Color(0xFF0A84FF) else Color(0xFF2C2C2E),
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) Color(0xFF0A84FF) else Color(0xFF2C2C2E))
-                                    .clickable { tool = itemTool },
-                                contentAlignment = Alignment.Center
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { tool = itemTool }
                             ) {
-                                Icon(icon, contentDescription = itemTool.name, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
                             }
                         }
                     }
@@ -539,7 +537,6 @@ fun CropDoodleEditorScreen(
                     FilterChip(
                         selected = mode == EditorMode.CROP,
                         onClick = { mode = EditorMode.CROP },
-                        leadingIcon = { Icon(Icons.Rounded.Crop, null, modifier = Modifier.size(16.dp)) },
                         label = { Text("Crop") }
                     )
                 }

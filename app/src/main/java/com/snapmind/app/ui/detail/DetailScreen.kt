@@ -26,12 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
@@ -111,7 +110,7 @@ fun DetailScreen(
                         viewModel.deleteScreenshot(item.id)
                         onBack()
                     }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete")
                     }
                 }
             }
@@ -155,7 +154,7 @@ fun DetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Offline AI Description", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         }
@@ -202,15 +201,14 @@ fun DetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Extracted OCR Text", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            IconButton(
+                            TextButton(
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("SnapMind OCR", item.ocrText))
                                     Toast.makeText(context, "OCR text copied", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(28.dp)
+                                }
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy OCR", modifier = Modifier.size(16.dp))
+                                Text("Copy")
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))

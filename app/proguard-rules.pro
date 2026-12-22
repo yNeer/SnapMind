@@ -1,0 +1,3 @@
+-keep class com.snapmind.app.ai.MirageNativeBridge { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**

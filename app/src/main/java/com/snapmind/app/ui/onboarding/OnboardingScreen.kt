@@ -32,22 +32,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Screenshot
-import androidx.compose.material.icons.rounded.SdStorage
-import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -71,6 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.snapmind.app.BuildConfig
+import com.snapmind.app.ai.DownloadProgress
+import com.snapmind.app.ai.ResourceDownloader
 import com.snapmind.app.data.local.FolderOption
 import com.snapmind.app.data.local.StorageFolderPreferences
 import com.snapmind.app.service.CaptureCoordinator
@@ -95,6 +96,15 @@ fun OnboardingScreen(
     var selectedPaths by remember { mutableStateOf(folderPrefs.getSelectedFolderPaths()) }
     var customUris by remember { mutableStateOf(folderPrefs.getCustomFolderUris()) }
     val detectedVolumes = remember { folderPrefs.detectStorageVolumes() }
+
+    var downloadState by remember {
+        mutableStateOf<DownloadProgress>(
+            if (ResourceDownloader.areResourcesReady(context)) DownloadProgress.Completed
+            else DownloadProgress.Idle
+        )
+    }
+    val resourcesReady = !BuildConfig.REQUIRES_ONLINE_RESOURCE_DOWNLOAD ||
+        downloadState is DownloadProgress.Completed
 
     var notifGranted by remember {
         mutableStateOf(
@@ -142,7 +152,7 @@ fun OnboardingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Step & Skip
+        // Top Step & Skip (Skip disabled in Lite mode until resources are downloaded)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,13 +169,21 @@ fun OnboardingScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            TextButton(
-                onClick = {
-                    folderPrefs.setOnboardingCompleted(true)
-                    onComplete()
+            if (resourcesReady) {
+                TextButton(
+                    onClick = {
+                        folderPrefs.setOnboardingCompleted(true)
+                        onComplete()
+                    }
+                ) {
+                    Text("Skip")
                 }
-            ) {
-                Text("Skip")
+            } else {
+                Text(
+                    text = "Lite · Setup Required",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -210,7 +228,16 @@ fun OnboardingScreen(
                         customUris = folderPrefs.getCustomFolderUris()
                     }
                 )
-                2 -> PermissionsPage(
+                2 -> PermissionsAndDownloadPage(
+                    requiresDownload = BuildConfig.REQUIRES_ONLINE_RESOURCE_DOWNLOAD,
+                    downloadState = downloadState,
+                    onStartDownload = {
+                        scope.launch {
+                            ResourceDownloader.downloadMirageResources(context).collect { progress ->
+                                downloadState = progress
+                            }
+                        }
+                    },
                     notifGranted = notifGranted,
                     mediaGranted = mediaGranted,
                     nativeOverrideEnabled = nativeOverrideEnabled,
@@ -290,9 +317,11 @@ fun OnboardingScreen(
                     }
                 }
 
+                val isLastPage = pagerState.currentPage == 2
                 Button(
+                    enabled = !isLastPage || resourcesReady,
                     onClick = {
-                        if (pagerState.currentPage < 2) {
+                        if (!isLastPage) {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         } else {
                             folderPrefs.setSelectedFolderPaths(selectedPaths)
@@ -317,7 +346,13 @@ fun OnboardingScreen(
                         .weight(1.4f)
                         .height(52.dp)
                 ) {
-                    Text(if (pagerState.currentPage < 2) "Continue" else "Finish & Launch SnapMind")
+                    Text(
+                        when {
+                            !isLastPage -> "Continue"
+                            !resourcesReady -> "Download AI Pack First"
+                            else -> "Finish & Launch SnapMind"
+                        }
+                    )
                 }
             }
         }
@@ -352,14 +387,14 @@ private fun WelcomePage() {
                     SnapMindLogoMark(size = 48.dp)
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "SnapMind",
+                        text = if (BuildConfig.REQUIRES_ONLINE_RESOURCE_DOWNLOAD) "SnapMind Lite" else "SnapMind Offline",
                         color = Color.White,
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Smart capture, WebP space saver & 100% offline AI search.",
+                        text = "Smart capture, WebP space saver & on-device AI search.",
                         color = Color.White.copy(alpha = 0.88f),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -369,16 +404,20 @@ private fun WelcomePage() {
 
         FeatureHighlightCard(
             icon = Icons.Rounded.Lock,
-            title = "100% Offline Visual AI & OCR",
-            body = "ML Kit OCR + Mirage 22 MB Visual AI index every screenshot locally. Zero cloud uploads, works in Airplane Mode."
+            title = if (BuildConfig.REQUIRES_ONLINE_RESOURCE_DOWNLOAD) "Tiny <10 MB App + On-The-Go AI" else "100% Offline · Zero Internet",
+            body = if (BuildConfig.REQUIRES_ONLINE_RESOURCE_DOWNLOAD) {
+                "Ultra-compact installer! Downloads Mirage 22 MB Visual AI weights once during setup, then runs locally."
+            } else {
+                "Zero internet permission. ML Kit OCR + Visual AI run 100% locally on your device."
+            }
         )
         FeatureHighlightCard(
-            icon = Icons.Rounded.Compress,
+            icon = Icons.Rounded.Star,
             title = "WebP Compression (~70% Smaller)",
             body = "Automatically converts saved & annotated screenshots to crisp WebP to save gigabytes of phone storage."
         )
         FeatureHighlightCard(
-            icon = Icons.Rounded.Screenshot,
+            icon = Icons.Rounded.Build,
             title = "Overrides Native Screenshot Flow",
             body = "Intercepts system screenshots (Power + VolDown) and opens SnapMind's Crop & Doodle Editor automatically."
         )
@@ -420,7 +459,7 @@ private fun StorageAndFoldersPage(
         )
 
         StorageToggleCard(
-            icon = Icons.Rounded.Compress,
+            icon = Icons.Rounded.Star,
             title = "Convert Saved Shots to WebP",
             subtitle = "Saves ~65–75% storage space with crisp UI text",
             checked = webpEnabled,
@@ -430,14 +469,14 @@ private fun StorageAndFoldersPage(
         Text("Storage Locations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 
         StorageToggleCard(
-            icon = Icons.Rounded.Smartphone,
+            icon = Icons.Rounded.Info,
             title = "Emulated / Internal Storage",
             subtitle = detectedVolumes.firstOrNull { !it.second }?.first ?: "/storage/emulated/0",
             checked = scanEmulated,
             onCheckedChange = onToggleEmulated
         )
         StorageToggleCard(
-            icon = Icons.Rounded.SdStorage,
+            icon = Icons.Rounded.Info,
             title = "SD Card / Removable Storage",
             subtitle = detectedVolumes.firstOrNull { it.second }?.first ?: "Scan external SD card if mounted",
             checked = scanSdCard,
@@ -486,7 +525,7 @@ private fun StorageAndFoldersPage(
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Add Other Folder (Emulated / SD Card)")
         }
@@ -502,7 +541,7 @@ private fun StorageAndFoldersPage(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(prettyName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     IconButton(onClick = { onRemoveCustomUri(uri) }, modifier = Modifier.size(28.dp)) {
@@ -516,7 +555,10 @@ private fun StorageAndFoldersPage(
 }
 
 @Composable
-private fun PermissionsPage(
+private fun PermissionsAndDownloadPage(
+    requiresDownload: Boolean,
+    downloadState: DownloadProgress,
+    onStartDownload: () -> Unit,
     notifGranted: Boolean,
     mediaGranted: Boolean,
     nativeOverrideEnabled: Boolean,
@@ -533,18 +575,86 @@ private fun PermissionsPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Permissions & Native Override",
+            text = if (requiresDownload) "AI Resources & Permissions" else "Permissions & Native Override",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = "Grant these permissions so SnapMind can replace the native screenshot workflow.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+
+        if (requiresDownload) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                tonalElevation = 3.dp,
+                border = BorderStroke(
+                    1.dp,
+                    if (downloadState is DownloadProgress.Completed) Color(0xFF34C759)
+                    else MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "On-The-Go AI Pack (~21.6 MB)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (downloadState is DownloadProgress.Completed) {
+                            Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF34C759), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    when (downloadState) {
+                        is DownloadProgress.Idle -> {
+                            Text(
+                                "Required before completing onboarding. Downloads Mirage 22 MB Visual AI once.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(onClick = onStartDownload, shape = RoundedCornerShape(14.dp)) {
+                                Text("Download AI Resources")
+                            }
+                        }
+                        is DownloadProgress.Downloading -> {
+                            Text(
+                                "Downloading... ${downloadState.percent}% (${String.format("%.1f", downloadState.downloadedMb)} / ${String.format("%.1f", downloadState.totalMb)} MB)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { downloadState.percent / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        is DownloadProgress.Completed -> {
+                            Text(
+                                "Downloaded and ready for 100% offline use!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF34C759)
+                            )
+                        }
+                        is DownloadProgress.Error -> {
+                            Text(
+                                "Error: ${downloadState.message}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFF3B30)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = onStartDownload, shape = RoundedCornerShape(14.dp)) {
+                                Text("Retry Download")
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         StorageToggleCard(
-            icon = Icons.Rounded.Screenshot,
+            icon = Icons.Rounded.Build,
             title = "Override Native Screenshot App",
             subtitle = "Auto-open SnapMind Editor whenever you press Power + VolDown",
             checked = nativeOverrideEnabled,
@@ -552,7 +662,7 @@ private fun PermissionsPage(
         )
 
         PermissionStepCard(
-            icon = Icons.Rounded.NotificationsActive,
+            icon = Icons.Rounded.Notifications,
             title = "1. Notification Permission",
             description = "Required for instant capture actions, native override service, and background AI indexing.",
             statusText = if (notifGranted) "Granted" else "Required",
@@ -561,7 +671,7 @@ private fun PermissionsPage(
         )
 
         PermissionStepCard(
-            icon = Icons.Rounded.PhotoLibrary,
+            icon = Icons.Rounded.Info,
             title = "2. Image & Storage Permission",
             description = "Allows SnapMind to read Pictures/Screenshots, DCIM/Screenshots, SD Card, and save WebP files.",
             statusText = if (mediaGranted) "Granted" else "Required",
@@ -570,7 +680,7 @@ private fun PermissionsPage(
         )
 
         PermissionStepCard(
-            icon = Icons.Rounded.AutoAwesome,
+            icon = Icons.Rounded.Settings,
             title = "3. Accessibility Capture (Android 11+)",
             description = "Enables zero-dialog capture from Quick Settings Tile or Floating Bubble.",
             statusText = if (CaptureCoordinator.isAccessibilityEnabled(context)) "Enabled" else "Recommended",
@@ -579,7 +689,7 @@ private fun PermissionsPage(
         )
 
         PermissionStepCard(
-            icon = Icons.Rounded.Smartphone,
+            icon = Icons.Rounded.Star,
             title = "4. Display Over Other Apps",
             description = "Allows the floating screenshot bubble to appear over any app.",
             statusText = if (Settings.canDrawOverlays(context)) "Granted" else "Optional",

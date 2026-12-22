@@ -22,19 +22,57 @@ android {
         applicationId = "com.snapmind.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    flavorDimensions += "mode"
+    productFlavors {
+        create("lite") {
+            dimension = "mode"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
+            buildConfigField("boolean", "REQUIRES_ONLINE_RESOURCE_DOWNLOAD", "true")
+            resValue("string", "app_name", "SnapMind Lite")
+        }
+        create("offline") {
+            dimension = "mode"
+            applicationIdSuffix = ".offline"
+            versionNameSuffix = "-offline"
+            buildConfigField("boolean", "REQUIRES_ONLINE_RESOURCE_DOWNLOAD", "false")
+            resValue("string", "app_name", "SnapMind Offline")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = rootProject.file("release.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "snapmind123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "snapmind"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "snapmind123"
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val ks = rootProject.file("release.keystore")
+            if (ks.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -62,12 +100,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
 
-    // Compose + Material 3 + Navigation
+    // Compose + Material 3 + Core Icons only (saves ~18 MB vs material-icons-extended)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.navigation:navigation-compose:2.8.4")
 
     // Hilt DI + Hilt Navigation + Hilt WorkManager
@@ -93,9 +130,9 @@ dependencies {
     // Coil
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Google ML Kit On-Device Text Recognition (OCR)
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Lite flavor: Play Services dynamic OCR (~150 KB in APK, downloads model on-the-go)
+    "liteImplementation"("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
-    // Google Gemini Official Android SDK
-    implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
+    // Offline flavor: Bundled on-device OCR (zero internet permission)
+    "offlineImplementation"("com.google.mlkit:text-recognition:16.0.1")
 }
