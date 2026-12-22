@@ -19,6 +19,9 @@ interface ScreenshotDao {
     @Query("SELECT * FROM screenshots WHERE id = :id")
     suspend fun getById(id: Long): ScreenshotEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM screenshots WHERE imageUri = :imageUri)")
+    suspend fun existsByUri(imageUri: String): Boolean
+
     /**
      * Full-Text Search using Room FTS4 MATCH.
      * Supports prefix matching (e.g. "receip*") across AI title, description, tags, and OCR text.

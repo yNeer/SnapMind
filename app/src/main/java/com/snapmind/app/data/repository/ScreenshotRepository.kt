@@ -22,6 +22,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import android.content.ContentUris
+import com.snapmind.app.data.local.StorageFolderPreferences
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -31,11 +33,93 @@ import javax.inject.Singleton
 class ScreenshotRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: ScreenshotDao,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    private val folderPrefs: StorageFolderPreferences
 ) {
     fun observeAll(): Flow<List<ScreenshotEntity>> = dao.observeAll()
 
     fun observeById(id: Long): Flow<ScreenshotEntity?> = dao.observeById(id)
+
+    suspend fun scanConfiguredFolders(): Int = withContext(Dispatchers.IO) {
+        val selectedPaths = folderPrefs.getSelectedFolderPaths()
+        if (selectedPaths.isEmpty()) return@withContext 0
+
+        val scanEmulated = folderPrefs.isEmulatedStorageEnabled()
+        val scanSdCard = folderPrefs.isSdCardStorageEnabled()
+
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Images.Media.RELATIVE_PATH
+            else MediaStore.Images.Media.DATA
+        )
+
+        var added = 0
+        runCatching {
+            context.contentResolver.query(
+                collection,
+                projection,
+                null,
+                null,
+                "${MediaStore.Images.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                val wCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+                val hCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+                val pathCol = cursor.getColumnIndexOrThrow(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Images.Media.RELATIVE_PATH
+                    else MediaStore.Images.Media.DATA
+                )
+
+                while (cursor.moveToNext() && added < 80) {
+                    val rawPath = cursor.getString(pathCol) ?: continue
+                    val matchesFolder = selectedPaths.any { folder ->
+                        rawPath.contains(folder, ignoreCase = true)
+                    }
+                    if (!matchesFolder) continue
+
+                    val isPrimary = !rawPath.contains("/storage/", ignoreCase = true) ||
+                        rawPath.contains("emulated", ignoreCase = true)
+                    if (isPrimary && !scanEmulated) continue
+                    if (!isPrimary && !scanSdCard) continue
+
+                    val mediaId = cursor.getLong(idCol)
+                    val uri = ContentUris.withAppendedId(collection, mediaId).toString()
+                    if (dao.existsByUri(uri)) continue
+
+                    val name = cursor.getString(nameCol) ?: "Screenshot_$mediaId.png"
+                    val dateMs = cursor.getLong(dateCol) * 1000L
+                    val w = cursor.getInt(wCol).coerceAtLeast(1080)
+                    val h = cursor.getInt(hCol).coerceAtLeast(2400)
+
+                    val rowId = dao.insert(
+                        ScreenshotEntity(
+                            imageUri = uri,
+                            displayName = name,
+                            capturedAtMillis = dateMs,
+                            width = w,
+                            height = h,
+                            status = IndexingStatus.PENDING
+                        )
+                    )
+                    enqueueAnalysisWorker(rowId)
+                    added++
+                }
+            }
+        }
+        added
+    }
 
     fun search(rawQuery: String): Flow<List<ScreenshotEntity>> {
         val sanitized = rawQuery.trim()

@@ -26,8 +26,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val navController = rememberNavController()
                 val galleryViewModel: GalleryViewModel = hiltViewModel()
+                val startRoute = if (galleryViewModel.folderPrefs.isOnboardingCompleted()) {
+                    "gallery"
+                } else {
+                    "onboarding"
+                }
 
-                NavHost(navController = navController, startDestination = "gallery") {
+                NavHost(navController = navController, startDestination = startRoute) {
                     composable("gallery") {
                         GalleryScreen(
                             viewModel = galleryViewModel,
@@ -36,7 +41,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("onboarding") {
-                        OnboardingScreen(onDone = { navController.popBackStack() })
+                        OnboardingScreen(
+                            folderPrefs = galleryViewModel.folderPrefs,
+                            onComplete = {
+                                galleryViewModel.scanSelectedFolders()
+                                if (navController.previousBackStackEntry != null) {
+                                    navController.popBackStack()
+                                } else {
+                                    navController.navigate("gallery") {
+                                        popUpTo("onboarding") { inclusive = true }
+                                    }
+                                }
+                            }
+                        )
                     }
                     composable(
                         route = "detail/{id}",

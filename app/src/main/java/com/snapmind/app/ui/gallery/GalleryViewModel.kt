@@ -30,9 +30,12 @@ data class GalleryUiState(
     val screenshots: List<ScreenshotEntity> = emptyList()
 )
 
+import com.snapmind.app.data.local.StorageFolderPreferences
+
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
-    private val repository: ScreenshotRepository
+    private val repository: ScreenshotRepository,
+    val folderPrefs: StorageFolderPreferences
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
@@ -65,6 +68,12 @@ class GalleryViewModel @Inject constructor(
     )
 
     fun observeDetail(id: Long) = repository.observeById(id)
+
+    fun scanSelectedFolders() {
+        viewModelScope.launch {
+            repository.scanConfiguredFolders()
+        }
+    }
 
     fun onQueryChange(newQuery: String) {
         queryFlow.value = newQuery
