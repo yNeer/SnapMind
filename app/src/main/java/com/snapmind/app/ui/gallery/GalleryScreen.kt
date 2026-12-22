@@ -64,6 +64,7 @@ import com.snapmind.app.data.local.IndexingStatus
 import com.snapmind.app.data.local.ScreenshotEntity
 import com.snapmind.app.service.CaptureCoordinator
 import com.snapmind.app.service.FloatingBubbleService
+import com.snapmind.app.ui.components.SnapMindLogoMark
 
 @Composable
 fun GalleryScreen(
@@ -103,17 +104,21 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "SnapMind",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${state.screenshots.size} offline indexed screenshots",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SnapMindLogoMark(size = 38.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "SnapMind",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${state.screenshots.size} offline indexed · WebP",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

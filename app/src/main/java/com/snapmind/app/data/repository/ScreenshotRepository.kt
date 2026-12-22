@@ -138,8 +138,9 @@ class ScreenshotRepository @Inject constructor(
      */
     suspend fun saveAndEnqueueAnalysis(bitmap: Bitmap): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val displayName = "SnapMind_$now.png"
-        val savedUri = saveBitmapToMediaStore(bitmap, displayName)
+        val useWebp = folderPrefs.isWebpCompressionEnabled()
+        val displayName = if (useWebp) "SnapMind_$now.webp" else "SnapMind_$now.png"
+        val savedUri = saveBitmapToMediaStore(bitmap, displayName, useWebp)
 
         val entity = ScreenshotEntity(
             imageUri = savedUri.toString(),
@@ -197,11 +198,11 @@ class ScreenshotRepository @Inject constructor(
         }
     }
 
-    private fun saveBitmapToMediaStore(bitmap: Bitmap, displayName: String): Uri {
+    private fun saveBitmapToMediaStore(bitmap: Bitmap, displayName: String, useWebp: Boolean): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.MIME_TYPE, if (useWebp) "image/webp" else "image/png")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/SnapMind")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -218,7 +219,16 @@ class ScreenshotRepository @Inject constructor(
             ?: throw IOException("Failed to create MediaStore entry for $displayName")
 
         resolver.openOutputStream(uri)?.use { out ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+            val format = if (!useWebp) {
+                Bitmap.CompressFormat.PNG
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            val quality = if (useWebp) 86 else 100
+            if (!bitmap.compress(format, quality, out)) {
                 throw IOException("Failed to compress bitmap")
             }
         } ?: throw IOException("Failed to open output stream for $uri")

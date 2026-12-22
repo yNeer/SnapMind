@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Crop Frame Corners -->
+    <path
+        android:pathData="M30,42 L30,30 L42,30"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M66,30 L78,30 L78,42"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M30,66 L30,78 L42,78"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M66,78 L78,78 L78,66"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Center AI Lens / Sparkle Prism (Nano-Amber + Electric Blue) -->
+    <path
+        android:fillColor="#0A84FF"
+        android:pathData="M54,36 L60,48 L72,54 L60,60 L54,72 L48,60 L36,54 L48,48 Z" />
+    <path
+        android:fillColor="#FFD60A"
+        android:pathData="M54,44 L57.5,50.5 L64,54 L57.5,57.5 L54,64 L50.5,57.5 L44,54 L50.5,50.5 Z" />
+</vector>

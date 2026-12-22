@@ -27,9 +27,9 @@
     <application
         android:name=".SnapMindApplication"
         android:allowBackup="true"
-        android:icon="@android:drawable/sym_def_app_icon"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@android:drawable/sym_def_app_icon"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SnapMind">
 
@@ -97,6 +97,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating screenshot trigger bubble" />
+        </service>
+
+        <!-- 5. Native Screenshot Override Observer Service -->
+        <service
+            android:name=".service.ScreenshotObserverService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Intercepts native system screenshots to launch SnapMind editor" />
         </service>
 
         <!-- FileProvider for Sharing Cropped/Annotated Screenshots -->

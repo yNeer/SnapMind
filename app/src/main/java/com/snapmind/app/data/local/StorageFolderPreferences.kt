@@ -85,6 +85,16 @@ class StorageFolderPreferences @Inject constructor(
         prefs.edit().putBoolean(KEY_SCAN_SDCARD, enabled).apply()
     }
 
+    fun isWebpCompressionEnabled(): Boolean = prefs.getBoolean(KEY_WEBP_COMPRESSION, true)
+    fun setWebpCompressionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WEBP_COMPRESSION, enabled).apply()
+    }
+
+    fun isNativeOverrideEnabled(): Boolean = prefs.getBoolean(KEY_NATIVE_OVERRIDE, true)
+    fun setNativeOverrideEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NATIVE_OVERRIDE, enabled).apply()
+    }
+
     fun detectStorageVolumes(): List<StorageVolumeOption> {
         val storageManager = context.getSystemService(StorageManager::class.java)
         val volumes = storageManager?.storageVolumes.orEmpty()
@@ -110,5 +120,7 @@ class StorageFolderPreferences @Inject constructor(
         private const val KEY_CUSTOM_URIS = "custom_folder_uris"
         private const val KEY_SCAN_EMULATED = "scan_emulated"
         private const val KEY_SCAN_SDCARD = "scan_sdcard"
+        private const val KEY_WEBP_COMPRESSION = "webp_compression"
+        private const val KEY_NATIVE_OVERRIDE = "native_screenshot_override"
     }
 }

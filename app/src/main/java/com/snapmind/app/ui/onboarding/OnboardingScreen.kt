@@ -2,6 +2,7 @@ package com.snapmind.app.ui.onboarding
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -34,9 +35,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
@@ -65,8 +70,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.snapmind.app.data.local.FolderOption
 import com.snapmind.app.data.local.StorageFolderPreferences
 import com.snapmind.app.service.CaptureCoordinator
+import com.snapmind.app.service.ScreenshotObserverService
+import com.snapmind.app.ui.components.OnboardingHeroVector
+import com.snapmind.app.ui.components.SnapMindLogoMark
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,9 +90,27 @@ fun OnboardingScreen(
 
     var scanEmulated by remember { mutableStateOf(folderPrefs.isEmulatedStorageEnabled()) }
     var scanSdCard by remember { mutableStateOf(folderPrefs.isSdCardStorageEnabled()) }
+    var webpEnabled by remember { mutableStateOf(folderPrefs.isWebpCompressionEnabled()) }
+    var nativeOverrideEnabled by remember { mutableStateOf(folderPrefs.isNativeOverrideEnabled()) }
     var selectedPaths by remember { mutableStateOf(folderPrefs.getSelectedFolderPaths()) }
     var customUris by remember { mutableStateOf(folderPrefs.getCustomFolderUris()) }
     val detectedVolumes = remember { folderPrefs.detectStorageVolumes() }
+
+    var notifGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var mediaGranted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+            } else {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            }
+        )
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -99,9 +127,13 @@ fun OnboardingScreen(
         }
     }
 
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> notifGranted = granted }
+
+    val mediaLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> mediaGranted = granted }
 
     Column(
         modifier = Modifier
@@ -110,7 +142,7 @@ fun OnboardingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Skip / Step Indicator
+        // Top Step & Skip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -118,11 +150,15 @@ fun OnboardingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Step ${pagerState.currentPage + 1} of 3",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SnapMindLogoMark(size = 28.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Step ${pagerState.currentPage + 1} of 3",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             TextButton(
                 onClick = {
                     folderPrefs.setOnboardingCompleted(true)
@@ -152,6 +188,11 @@ fun OnboardingScreen(
                         scanSdCard = it
                         folderPrefs.setSdCardStorageEnabled(it)
                     },
+                    webpEnabled = webpEnabled,
+                    onToggleWebp = {
+                        webpEnabled = it
+                        folderPrefs.setWebpCompressionEnabled(it)
+                    },
                     defaultOptions = folderPrefs.defaultFolderOptions,
                     selectedPaths = selectedPaths,
                     onTogglePath = { path ->
@@ -170,22 +211,41 @@ fun OnboardingScreen(
                     }
                 )
                 2 -> PermissionsPage(
-                    onRequestMediaAndNotif = {
-                        val perms = buildList {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                add(Manifest.permission.READ_MEDIA_IMAGES)
-                                add(Manifest.permission.POST_NOTIFICATIONS)
+                    notifGranted = notifGranted,
+                    mediaGranted = mediaGranted,
+                    nativeOverrideEnabled = nativeOverrideEnabled,
+                    onToggleNativeOverride = { enabled ->
+                        nativeOverrideEnabled = enabled
+                        folderPrefs.setNativeOverrideEnabled(enabled)
+                        val svc = Intent(context, ScreenshotObserverService::class.java)
+                        if (enabled) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                context.startForegroundService(svc)
                             } else {
-                                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                context.startService(svc)
                             }
-                        }.toTypedArray()
-                        permLauncher.launch(perms)
+                        } else {
+                            context.stopService(svc)
+                        }
+                    },
+                    onRequestNotifications = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onRequestMedia = {
+                        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Manifest.permission.READ_MEDIA_IMAGES
+                        } else {
+                            Manifest.permission.READ_EXTERNAL_STORAGE
+                        }
+                        mediaLauncher.launch(perm)
                     }
                 )
             }
         }
 
-        // Bottom Page Dots + Back / Next / Finish
+        // Bottom Dots + Navigation Buttons
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -238,7 +298,17 @@ fun OnboardingScreen(
                             folderPrefs.setSelectedFolderPaths(selectedPaths)
                             folderPrefs.setEmulatedStorageEnabled(scanEmulated)
                             folderPrefs.setSdCardStorageEnabled(scanSdCard)
+                            folderPrefs.setWebpCompressionEnabled(webpEnabled)
+                            folderPrefs.setNativeOverrideEnabled(nativeOverrideEnabled)
                             folderPrefs.setOnboardingCompleted(true)
+                            if (nativeOverrideEnabled) {
+                                val svc = Intent(context, ScreenshotObserverService::class.java)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    context.startForegroundService(svc)
+                                } else {
+                                    context.startService(svc)
+                                }
+                            }
                             onComplete()
                         }
                     },
@@ -247,7 +317,7 @@ fun OnboardingScreen(
                         .weight(1.4f)
                         .height(52.dp)
                 ) {
-                    Text(if (pagerState.currentPage < 2) "Continue" else "Finish & Scan Folders")
+                    Text(if (pagerState.currentPage < 2) "Continue" else "Finish & Launch SnapMind")
                 }
             }
         }
@@ -271,30 +341,27 @@ private fun WelcomePage() {
                 modifier = Modifier
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF0A84FF), Color(0xFF5E5CE6))
+                            listOf(Color(0xFF0B132B), Color(0xFF1C2541), Color(0xFF3A506B))
                         )
                     )
-                    .padding(24.dp)
+                    .height(210.dp)
+                    .padding(22.dp)
             ) {
-                Column {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                OnboardingHeroVector(modifier = Modifier.fillMaxSize())
+                Column(modifier = Modifier.fillMaxWidth(0.56f)) {
+                    SnapMindLogoMark(size = 48.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Welcome to SnapMind",
+                        text = "SnapMind",
                         color = Color.White,
-                        fontSize = 26.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Instant screenshot capture, crop & doodle annotation, and 100% offline AI search.",
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = MaterialTheme.typography.bodyMedium
+                        text = "Smart capture, WebP space saver & 100% offline AI search.",
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -302,13 +369,18 @@ private fun WelcomePage() {
 
         FeatureHighlightCard(
             icon = Icons.Rounded.Lock,
-            title = "100% Offline & Private",
-            body = "ML Kit OCR and Mirage 22 MB Visual AI run locally on your device. Zero cloud uploads—works even in Airplane Mode."
+            title = "100% Offline Visual AI & OCR",
+            body = "ML Kit OCR + Mirage 22 MB Visual AI index every screenshot locally. Zero cloud uploads, works in Airplane Mode."
         )
         FeatureHighlightCard(
-            icon = Icons.Rounded.Folder,
-            title = "Multi-Folder & SD Card Support",
-            body = "Index Pictures/Screenshots, DCIM/Screenshots, SD card folders, or any custom folder you choose."
+            icon = Icons.Rounded.Compress,
+            title = "WebP Compression (~70% Smaller)",
+            body = "Automatically converts saved & annotated screenshots to crisp WebP to save gigabytes of phone storage."
+        )
+        FeatureHighlightCard(
+            icon = Icons.Rounded.Screenshot,
+            title = "Overrides Native Screenshot Flow",
+            body = "Intercepts system screenshots (Power + VolDown) and opens SnapMind's Crop & Doodle Editor automatically."
         )
     }
 }
@@ -320,7 +392,9 @@ private fun StorageAndFoldersPage(
     onToggleEmulated: (Boolean) -> Unit,
     scanSdCard: Boolean,
     onToggleSdCard: (Boolean) -> Unit,
-    defaultOptions: List<com.snapmind.app.data.local.FolderOption>,
+    webpEnabled: Boolean,
+    onToggleWebp: (Boolean) -> Unit,
+    defaultOptions: List<FolderOption>,
     selectedPaths: Set<String>,
     onTogglePath: (String) -> Unit,
     customUris: List<String>,
@@ -335,17 +409,24 @@ private fun StorageAndFoldersPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Screenshot Folders & Storage",
+            text = "Folders, Storage & WebP",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Select multiple folders and storage locations to index automatically.",
+            text = "Select multiple folders across Emulated Storage and SD Card.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // Storage Locations (Emulated Storage & SD Card)
+        StorageToggleCard(
+            icon = Icons.Rounded.Compress,
+            title = "Convert Saved Shots to WebP",
+            subtitle = "Saves ~65–75% storage space with crisp UI text",
+            checked = webpEnabled,
+            onCheckedChange = onToggleWebp
+        )
+
         Text("Storage Locations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 
         StorageToggleCard(
@@ -363,8 +444,7 @@ private fun StorageAndFoldersPage(
             onCheckedChange = onToggleSdCard
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
-        Text("Default & Optional Folders (Multi-Select)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Screenshot Folders (Multi-Select)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 
         defaultOptions.forEach { option ->
             val checked = option.relativePath in selectedPaths
@@ -401,7 +481,6 @@ private fun StorageAndFoldersPage(
             }
         }
 
-        // Custom Folder Picker (SAF)
         OutlinedButton(
             onClick = onPickCustomFolder,
             shape = RoundedCornerShape(18.dp),
@@ -425,11 +504,7 @@ private fun StorageAndFoldersPage(
                 ) {
                     Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = prettyName,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Text(prettyName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     IconButton(onClick = { onRemoveCustomUri(uri) }, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Rounded.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
                     }
@@ -441,7 +516,14 @@ private fun StorageAndFoldersPage(
 }
 
 @Composable
-private fun PermissionsPage(onRequestMediaAndNotif: () -> Unit) {
+private fun PermissionsPage(
+    notifGranted: Boolean,
+    mediaGranted: Boolean,
+    nativeOverrideEnabled: Boolean,
+    onToggleNativeOverride: (Boolean) -> Unit,
+    onRequestNotifications: () -> Unit,
+    onRequestMedia: () -> Unit
+) {
     val context = LocalContext.current
     Column(
         modifier = Modifier
@@ -451,27 +533,55 @@ private fun PermissionsPage(onRequestMediaAndNotif: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Capture Permissions",
+            text = "Permissions & Native Override",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Enable these so SnapMind can capture screenshots via Quick Settings Tile or Floating Bubble.",
+            text = "Grant these permissions so SnapMind can replace the native screenshot workflow.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        StorageToggleCard(
+            icon = Icons.Rounded.Screenshot,
+            title = "Override Native Screenshot App",
+            subtitle = "Auto-open SnapMind Editor whenever you press Power + VolDown",
+            checked = nativeOverrideEnabled,
+            onCheckedChange = onToggleNativeOverride
+        )
+
         PermissionStepCard(
-            title = "1. Accessibility Service (Android 11+)",
-            description = "Enables instant, zero-dialog screen capture via Quick Settings Tile or Floating Bubble.",
-            statusText = if (CaptureCoordinator.isAccessibilityEnabled(context)) "Enabled" else "Required",
+            icon = Icons.Rounded.NotificationsActive,
+            title = "1. Notification Permission",
+            description = "Required for instant capture actions, native override service, and background AI indexing.",
+            statusText = if (notifGranted) "Granted" else "Required",
+            buttonLabel = "Allow Notifications",
+            onClick = onRequestNotifications
+        )
+
+        PermissionStepCard(
+            icon = Icons.Rounded.PhotoLibrary,
+            title = "2. Image & Storage Permission",
+            description = "Allows SnapMind to read Pictures/Screenshots, DCIM/Screenshots, SD Card, and save WebP files.",
+            statusText = if (mediaGranted) "Granted" else "Required",
+            buttonLabel = "Allow Image & Storage Access",
+            onClick = onRequestMedia
+        )
+
+        PermissionStepCard(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "3. Accessibility Capture (Android 11+)",
+            description = "Enables zero-dialog capture from Quick Settings Tile or Floating Bubble.",
+            statusText = if (CaptureCoordinator.isAccessibilityEnabled(context)) "Enabled" else "Recommended",
             buttonLabel = "Open Accessibility Settings",
             onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         )
 
         PermissionStepCard(
-            title = "2. Display Over Other Apps",
-            description = "Allows the optional floating screenshot bubble to appear above any app.",
+            icon = Icons.Rounded.Smartphone,
+            title = "4. Display Over Other Apps",
+            description = "Allows the floating screenshot bubble to appear over any app.",
             statusText = if (Settings.canDrawOverlays(context)) "Granted" else "Optional",
             buttonLabel = "Grant Overlay Permission",
             onClick = {
@@ -483,14 +593,7 @@ private fun PermissionsPage(onRequestMediaAndNotif: () -> Unit) {
                 )
             }
         )
-
-        PermissionStepCard(
-            title = "3. Media & Notifications",
-            description = "Required to scan your selected screenshot folders and save annotated shots.",
-            statusText = "System Prompt",
-            buttonLabel = "Grant Media & Notification Access",
-            onClick = onRequestMediaAndNotif
-        )
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
@@ -549,6 +652,7 @@ private fun StorageToggleCard(
 
 @Composable
 private fun PermissionStepCard(
+    icon: ImageVector,
     title: String,
     description: String,
     statusText: String,
@@ -567,7 +671,11 @@ private fun PermissionStepCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (statusText == "Enabled" || statusText == "Granted") {
                         Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF34C759), modifier = Modifier.size(16.dp))
