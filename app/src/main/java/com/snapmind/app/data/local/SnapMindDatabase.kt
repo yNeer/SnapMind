@@ -16,7 +16,7 @@ class SnapMindConverters {
 
 @Database(
     entities = [ScreenshotEntity::class, ScreenshotFtsEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(SnapMindConverters::class)

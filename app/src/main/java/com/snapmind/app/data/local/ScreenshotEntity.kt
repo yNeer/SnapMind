@@ -4,6 +4,9 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.PrimaryKey
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class IndexingStatus {
     PENDING,
@@ -25,12 +28,13 @@ data class ScreenshotEntity(
     val aiDescription: String = "",
     val tagsCsv: String = "", // Comma-separated tags e.g. "receipt,upi,finance,coffee"
     val ocrText: String = "",
+    val searchDateTokens: String = buildDateSearchTokens(capturedAtMillis),
     val status: IndexingStatus = IndexingStatus.PENDING
 )
 
 /**
  * Room FTS4 virtual table backed by [ScreenshotEntity] for instant offline full-text search
- * across AI title, AI description, tags, and extracted ML Kit OCR text.
+ * across file name, multi-format capture date, AI title, description, tags, and OCR text.
  */
 @Fts4(contentEntity = ScreenshotEntity::class)
 @Entity(tableName = "screenshots_fts")
@@ -38,8 +42,30 @@ data class ScreenshotFtsEntity(
     @PrimaryKey
     @ColumnInfo(name = "rowid")
     val rowId: Int,
+    val displayName: String,
+    val searchDateTokens: String,
     val aiTitle: String,
     val aiDescription: String,
     val tagsCsv: String,
     val ocrText: String
 )
+
+fun buildDateSearchTokens(timestampMillis: Long): String {
+    val date = Date(timestampMillis)
+    val patterns = listOf(
+        "ddMMMyyyy",   // 22Dec2026
+        "ddMMMMyyyy",  // 22December2026
+        "ddMMyyyy",    // 22122026
+        "MMyy",        // 1226
+        "ddMM",        // 2212
+        "ddMMM",       // 22Dec
+        "yyyyMMdd",    // 20261222
+        "dd-MM-yyyy",  // 22-12-2026
+        "yyyy-MM-dd",  // 2026-12-22
+        "dd MMM yyyy", // 22 Dec 2026
+        "MMMM yyyy"    // December 2026
+    )
+    return patterns.joinToString(" ") { pattern ->
+        SimpleDateFormat(pattern, Locale.ENGLISH).format(date)
+    }
+}

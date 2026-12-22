@@ -23,7 +23,7 @@ object AppModule {
             context,
             SnapMindDatabase::class.java,
             "snapmind.db"
-        ).build()
+        ).fallbackToDestructiveMigration().build()
 
     @Provides
     fun provideScreenshotDao(db: SnapMindDatabase): ScreenshotDao = db.screenshotDao()
