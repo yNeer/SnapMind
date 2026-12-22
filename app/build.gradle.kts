@@ -130,9 +130,11 @@ dependencies {
     // Coil
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Lite flavor: Play Services dynamic OCR (~150 KB in APK, downloads model on-the-go)
+    // Lite flavor: Play Services dynamic Latin + Hindi (Devanagari) OCR (~400 KB total in APK)
     "liteImplementation"("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    "liteImplementation"("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
 
-    // Offline flavor: Bundled on-device OCR (zero internet permission)
+    // Offline flavor: Bundled on-device Latin + Hindi (Devanagari) OCR (zero internet permission)
     "offlineImplementation"("com.google.mlkit:text-recognition:16.0.1")
+    "offlineImplementation"("com.google.mlkit:text-recognition-devanagari:16.0.1")
 }

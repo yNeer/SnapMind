@@ -41,13 +41,14 @@ class AnalyzeScreenshotWorker @AssistedInject constructor(
 
             dao.updateOcrResult(screenshotId, ocrText, IndexingStatus.OCR_ONLY)
 
-            val metadata = aiAnalyzer.generateOfflineVisualMetadata(bitmap, ocrText)
+            val metadata = aiAnalyzer.generateOfflineVisualMetadata(bitmap, ocrText, entity.displayName)
             dao.updateMergedAiResult(
                 id = screenshotId,
                 title = metadata.title,
                 description = metadata.description,
                 tagsCsv = metadata.tags.joinToString(","),
                 ocrText = ocrText,
+                sourceApp = metadata.sourceApp,
                 status = IndexingStatus.AI_READY
             )
             Result.success()

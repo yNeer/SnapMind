@@ -68,6 +68,7 @@ interface ScreenshotDao {
             aiDescription = :description,
             tagsCsv = :tagsCsv,
             ocrText = :ocrText,
+            sourceApp = :sourceApp,
             status = :status
         WHERE id = :id
         """
@@ -78,6 +79,7 @@ interface ScreenshotDao {
         description: String,
         tagsCsv: String,
         ocrText: String,
+        sourceApp: String,
         status: IndexingStatus
     )
 

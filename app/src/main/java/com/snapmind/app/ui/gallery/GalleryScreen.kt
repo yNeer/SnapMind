@@ -159,7 +159,7 @@ fun GalleryScreen(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::onQueryChange,
-                placeholder = { Text("Search name, date (22Dec2026, 1226), OCR, tags...") },
+                placeholder = { Text("Search app, month (Dec), date, file, Hindi/EN...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {

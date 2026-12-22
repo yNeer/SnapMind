@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -19,27 +20,29 @@ import kotlin.math.min
 data class OfflineAiMetadata(
     val title: String,
     val description: String,
-    val tags: List<String>
+    val tags: List<String>,
+    val sourceApp: String
 )
 
 /**
  * 100% Offline On-Device AI Analyzer:
- * - Google ML Kit Text Recognition (on-device OCR)
+ * - Google ML Kit Latin + Devanagari (Hindi) Text Recognition
  * - Cactus Compute Mirage 22 MB Visual AI (on-device VLM via JNI when mirage.cact is bundled)
- *   with a deterministic on-device visual+OCR classifier fallback so it always runs offline.
+ * - Automatic Source App Name detection (WhatsApp, PhonePe, GPay, Paytm, Instagram, Chrome, etc.)
  */
 @Singleton
 class AiAnalyzer @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val textRecognizer by lazy {
+    private val latinRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 
-    private var mirageHandle: Long = 0L
+    private val hindiRecognizer by lazy {
+        TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+    }
 
-    val isNativeMirageLoaded: Boolean
-        get() = MirageNativeBridge.isLoaded && mirageHandle != 0L
+    private var mirageHandle: Long = 0L
 
     suspend fun ensureMirageLoaded(): Boolean = withContext(Dispatchers.IO) {
         if (mirageHandle != 0L) return@withContext true
@@ -57,16 +60,28 @@ class AiAnalyzer @Inject constructor(
         mirageHandle != 0L
     }
 
+    /**
+     * Runs BOTH Latin (English/numbers) and Devanagari (Hindi) ML Kit OCR,
+     * merging unique lines cleanly.
+     */
     suspend fun extractOcrText(bitmap: Bitmap): String = withContext(Dispatchers.Default) {
         val image = InputImage.fromBitmap(bitmap, 0)
-        val result = textRecognizer.process(image).await()
-        result.text.trim()
+        val latinText = runCatching { latinRecognizer.process(image).await().text }.getOrDefault("")
+        val hindiText = runCatching { hindiRecognizer.process(image).await().text }.getOrDefault("")
+
+        val mergedLines = linkedSetOf<String>()
+        latinText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines.add(it) }
+        hindiText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines.add(it) }
+        mergedLines.joinToString("\n")
     }
 
     suspend fun generateOfflineVisualMetadata(
         bitmap: Bitmap,
-        ocrText: String
+        ocrText: String,
+        displayName: String = ""
     ): OfflineAiMetadata = withContext(Dispatchers.Default) {
+        val detectedApp = detectSourceApp(displayName, ocrText)
+
         if (ensureMirageLoaded()) {
             val scaled = scaleBitmap(bitmap, 512)
             val rgb = bitmapToRgbBytes(scaled)
@@ -74,12 +89,44 @@ class AiAnalyzer @Inject constructor(
             val rawJson = MirageNativeBridge.nativeDescribeRgb(
                 mirageHandle, rgb, scaled.width, scaled.height, options
             )
-            parseMirageOutput(rawJson, ocrText)?.let { return@withContext it }
+            parseMirageOutput(rawJson, ocrText, detectedApp)?.let { return@withContext it }
         }
-        classifyLocallyFromPixelsAndOcr(bitmap, ocrText)
+        classifyLocallyFromPixelsAndOcr(bitmap, ocrText, detectedApp)
     }
 
-    private fun parseMirageOutput(rawJson: String, ocrText: String): OfflineAiMetadata? {
+    fun detectSourceApp(displayName: String, ocrText: String): String {
+        val combined = "$displayName\n$ocrText".lowercase()
+        val knownApps = listOf(
+            "whatsapp" to "WhatsApp",
+            "phonepe" to "PhonePe",
+            "gpay" to "Google Pay",
+            "google pay" to "Google Pay",
+            "paytm" to "Paytm",
+            "bhim" to "BHIM UPI",
+            "instagram" to "Instagram",
+            "youtube" to "YouTube",
+            "chrome" to "Chrome",
+            "swiggy" to "Swiggy",
+            "zomato" to "Zomato",
+            "amazon" to "Amazon",
+            "flipkart" to "Flipkart",
+            "telegram" to "Telegram",
+            "snapchat" to "Snapchat",
+            "twitter" to "X / Twitter",
+            "linkedin" to "LinkedIn",
+            "gmail" to "Gmail",
+            "settings" to "Settings",
+            "github" to "GitHub",
+            "snapmind" to "SnapMind"
+        )
+        return knownApps.firstOrNull { (key, _) -> key in combined }?.second ?: ""
+    }
+
+    private fun parseMirageOutput(
+        rawJson: String,
+        ocrText: String,
+        detectedApp: String
+    ): OfflineAiMetadata? {
         return runCatching {
             val root = JSONObject(rawJson)
             val desc = root.optString("description").ifBlank { return null }
@@ -92,55 +139,66 @@ class AiAnalyzer @Inject constructor(
                     }
                 }
             }
-            val inferred = classifyLocallyFromPixelsAndOcr(null, "$desc $ocrText ${detectedLabels.joinToString(" ")}")
+            val inferred = classifyLocallyFromPixelsAndOcr(
+                null,
+                "$desc $ocrText ${detectedLabels.joinToString(" ")}",
+                detectedApp
+            )
             OfflineAiMetadata(
                 title = inferred.title,
                 description = desc,
-                tags = (inferred.tags + detectedLabels).distinct().take(8)
+                tags = (inferred.tags + detectedLabels).distinct().take(8),
+                sourceApp = detectedApp
             )
         }.getOrNull()
     }
 
     private fun classifyLocallyFromPixelsAndOcr(
         bitmap: Bitmap?,
-        ocrText: String
+        ocrText: String,
+        detectedApp: String
     ): OfflineAiMetadata {
         val lower = ocrText.lowercase()
         val isDark = bitmap?.let { estimateDarkMode(it) } ?: false
         val themeDesc = if (isDark) "dark-mode" else "light-mode"
+        val appTag = detectedApp.lowercase().replace(" ", "").takeIf { it.isNotBlank() }
 
         return when {
-            listOf("upi", "paid", "₹", "$", "invoice", "receipt", "order #", "total").any { it in lower } -> {
+            listOf("upi", "paid", "₹", "$", "invoice", "receipt", "order #", "total", "भुगतान", "रुपये").any { it in lower } -> {
                 OfflineAiMetadata(
-                    title = "Payment Receipt & Summary",
+                    title = if (detectedApp.isNotBlank()) "$detectedApp Receipt" else "Payment Receipt & Summary",
                     description = "A $themeDesc payment or order receipt showing transaction totals and merchant details.",
-                    tags = listOf("receipts", "payment", "finance", "invoice", "offline")
+                    tags = listOfNotNull("receipts", "payment", "finance", "invoice", appTag, "offline").distinct(),
+                    sourceApp = detectedApp
                 )
             }
             listOf("fun ", "class ", "import ", "val ", "const ", "error:", "exception", "git ").any { it in lower } -> {
                 OfflineAiMetadata(
                     title = "Code & Terminal Snippet",
                     description = "A $themeDesc developer screen containing source code, syntax blocks, or build output.",
-                    tags = listOf("code", "developer", "terminal", "snippet", "offline")
+                    tags = listOfNotNull("code", "developer", "terminal", "snippet", appTag, "offline").distinct(),
+                    sourceApp = detectedApp
                 )
             }
-            listOf("typing", "online", "reply", "delivered", "last seen", "message").any { it in lower } -> {
+            listOf("typing", "online", "reply", "delivered", "last seen", "message", "संदेश").any { it in lower } -> {
                 OfflineAiMetadata(
-                    title = "Chat Conversation Thread",
+                    title = if (detectedApp.isNotBlank()) "$detectedApp Chat" else "Chat Conversation Thread",
                     description = "A $themeDesc messaging screen with conversation bubbles and timestamps.",
-                    tags = listOf("chats", "messages", "conversation", "social", "offline")
+                    tags = listOfNotNull("chats", "messages", "conversation", appTag, "offline").distinct(),
+                    sourceApp = detectedApp
                 )
             }
             listOf("like", "repost", "followers", "subscribe", "comment", "@").any { it in lower } -> {
                 OfflineAiMetadata(
-                    title = "Social Media Post",
+                    title = if (detectedApp.isNotBlank()) "$detectedApp Post" else "Social Media Post",
                     description = "A $themeDesc social feed capture featuring a post, profile handle, and engagement counters.",
-                    tags = listOf("social", "feed", "post", "media", "offline")
+                    tags = listOfNotNull("social", "feed", "post", appTag, "offline").distinct(),
+                    sourceApp = detectedApp
                 )
             }
             else -> {
                 val firstLine = ocrText.lines().firstOrNull { it.isNotBlank() }?.take(36)
-                    ?: "Visual Screen Capture"
+                    ?: if (detectedApp.isNotBlank()) "$detectedApp Screenshot" else "Visual Screen Capture"
                 OfflineAiMetadata(
                     title = firstLine,
                     description = if (ocrText.isBlank()) {
@@ -148,7 +206,8 @@ class AiAnalyzer @Inject constructor(
                     } else {
                         "A $themeDesc screen capture containing: ${ocrText.take(160)}"
                     },
-                    tags = listOf("notes", "screenshot", "ocr", "local", "offline")
+                    tags = listOfNotNull("notes", "screenshot", "ocr", appTag, "offline").distinct(),
+                    sourceApp = detectedApp
                 )
             }
         }

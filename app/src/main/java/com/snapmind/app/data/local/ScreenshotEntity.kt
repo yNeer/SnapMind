@@ -21,12 +21,13 @@ data class ScreenshotEntity(
     val id: Long = 0L,
     val imageUri: String,
     val displayName: String,
+    val sourceApp: String = "",
     val capturedAtMillis: Long,
     val width: Int,
     val height: Int,
     val aiTitle: String = "",
     val aiDescription: String = "",
-    val tagsCsv: String = "", // Comma-separated tags e.g. "receipt,upi,finance,coffee"
+    val tagsCsv: String = "",
     val ocrText: String = "",
     val searchDateTokens: String = buildDateSearchTokens(capturedAtMillis),
     val status: IndexingStatus = IndexingStatus.PENDING
@@ -34,7 +35,7 @@ data class ScreenshotEntity(
 
 /**
  * Room FTS4 virtual table backed by [ScreenshotEntity] for instant offline full-text search
- * across file name, multi-format capture date, AI title, description, tags, and OCR text.
+ * across file name, source app name, standalone month/date formats, AI title, description, tags, and Hindi+English OCR text.
  */
 @Fts4(contentEntity = ScreenshotEntity::class)
 @Entity(tableName = "screenshots_fts")
@@ -43,6 +44,7 @@ data class ScreenshotFtsEntity(
     @ColumnInfo(name = "rowid")
     val rowId: Int,
     val displayName: String,
+    val sourceApp: String,
     val searchDateTokens: String,
     val aiTitle: String,
     val aiDescription: String,
@@ -53,6 +55,9 @@ data class ScreenshotFtsEntity(
 fun buildDateSearchTokens(timestampMillis: Long): String {
     val date = Date(timestampMillis)
     val patterns = listOf(
+        "MMM",         // Dec (standalone short month)
+        "MMMM",        // December (standalone full month)
+        "yyyy",        // 2026
         "ddMMMyyyy",   // 22Dec2026
         "ddMMMMyyyy",  // 22December2026
         "ddMMyyyy",    // 22122026
@@ -65,7 +70,9 @@ fun buildDateSearchTokens(timestampMillis: Long): String {
         "dd MMM yyyy", // 22 Dec 2026
         "MMMM yyyy"    // December 2026
     )
-    return patterns.joinToString(" ") { pattern ->
+    val enTokens = patterns.joinToString(" ") { pattern ->
         SimpleDateFormat(pattern, Locale.ENGLISH).format(date)
     }
+    val hiMonth = SimpleDateFormat("MMMM", Locale("hi", "IN")).format(date)
+    return "$enTokens $hiMonth"
 }
